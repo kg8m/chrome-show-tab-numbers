@@ -56,7 +56,14 @@ const CONTEXT_MENU = {
 
 createContextMenu();
 
-chrome.storage.onChanged.addListener(requestToUpdateAll);
+const DEFAULT_DISPLAY_MODE = "title";
+const FAVICON_CACHE_MAX_SIZE = 100;
+const FAVICON_CACHE_TTL_MS = 5 * 60 * 1000;
+const FAVICON_MAX_BYTES = 2 * 1024 * 1024;
+const faviconCache = new Map();
+const faviconUpdateQueues = new Map();
+
+chrome.storage.onChanged.addListener(onStorageChanged);
 chrome.tabGroups.onCreated.addListener(requestToUpdateAll);
 chrome.tabGroups.onMoved.addListener(requestToUpdateAll);
 chrome.tabGroups.onRemoved.addListener(requestToUpdateAll);
@@ -65,13 +72,32 @@ chrome.tabs.onActivated.addListener(requestToUpdateAll);
 chrome.tabs.onCreated.addListener(requestToUpdateAll);
 chrome.tabs.onMoved.addListener(requestToUpdateAll);
 chrome.tabs.onRemoved.addListener(requestToUpdateAll);
-chrome.tabs.onUpdated.addListener(requestToUpdateAll);
+chrome.tabs.onUpdated.addListener(onTabUpdated);
 
 chrome.tabs.onRemoved.addListener(onTabRemoved);
 chrome.commands.onCommand.addListener(onCommand);
 chrome.contextMenus.onClicked.addListener(onMenuClicked);
+chrome.runtime.onMessage.addListener(onMessage);
 
 let timer = -1;
+
+function onStorageChanged(_changes, areaName) {
+  if (areaName === "sync") {
+    requestToUpdateAll();
+  }
+}
+
+function onTabUpdated(_tabId, changeInfo) {
+  // Ignore favicon-only updates (including our own badge injection) since `favicon-badge.js` observes `<head>`.
+  if (
+    changeInfo.favIconUrl !== undefined &&
+    Object.keys(changeInfo).length === 1
+  ) {
+    return;
+  }
+
+  requestToUpdateAll();
+}
 
 async function requestToUpdateAll() {
   const { enabled } = await toggleStateStorage.get();
@@ -80,11 +106,16 @@ async function requestToUpdateAll() {
     return;
   }
 
+  scheduleUpdateAll();
+}
+
+function scheduleUpdateAll() {
   clearTimeout(timer);
   timer = setTimeout(updateAll, 300);
 }
 
 async function updateAll() {
+  clearTimeout(timer);
   const tabs = await chrome.tabs.query({ currentWindow: true });
 
   const collapsedTabGroups = await findCollapsedTabGroups();
@@ -95,6 +126,7 @@ async function updateAll() {
   const useRelativeNumber = await storage.get("useRelativeNumber");
   const useRelativeNumberSign = await storage.get("useRelativeNumberSign");
   const numberFormat = await storage.get("numberFormat");
+  const displayMode = (await storage.get("displayMode")) ?? DEFAULT_DISPLAY_MODE;
 
   // Read the toggle state after all other asynchronous operations so that the update uses the latest state. Otherwise,
   // an update started before a toggle command could overwrite the result of the command.
@@ -107,8 +139,14 @@ async function updateAll() {
     numberFormat,
   });
 
-  for (const { tab, formattedNumber } of numberedTabs) {
-    requestToUpdateOne({ tab, formattedNumber, toggleState });
+  for (const { tab, formattedNumber, badgeLabel } of numberedTabs) {
+    requestToUpdateOne({
+      tab,
+      formattedNumber,
+      badgeLabel,
+      displayMode,
+      toggleState,
+    });
   }
 }
 
@@ -125,9 +163,19 @@ async function findCollapsedTabGroups() {
   }
 }
 
-function requestToUpdateOne({ tab, formattedNumber, toggleState }) {
-  const isEnabled =
+function requestToUpdateOne({
+  tab,
+  formattedNumber,
+  badgeLabel,
+  displayMode,
+  toggleState,
+}) {
+  const isTabEnabled =
     toggleState.enabled && !toggleState.disabledTabIds.has(tab.id);
+  const titleEnabled =
+    isTabEnabled && (displayMode === "title" || displayMode === "both");
+  const faviconEnabled =
+    isTabEnabled && (displayMode === "favicon" || displayMode === "both");
   const tabName = tab.title;
 
   // Pass the patterns as strings because the injected function can’t import modules and its arguments must be
@@ -138,15 +186,150 @@ function requestToUpdateOne({ tab, formattedNumber, toggleState }) {
     flags: NUMBERED_PATTERN.flags,
   };
 
-  chrome.scripting.executeScript({
-    target: { tabId: tab.id },
-    func: updateOne,
-    args: [{ isEnabled, formattedNumber, tabName, patterns }],
+  chrome.scripting
+    .executeScript({
+      target: { tabId: tab.id },
+      func: updateOne,
+      args: [{ isEnabled: titleEnabled, formattedNumber, tabName, patterns }],
+    })
+    .catch(() => {});
+
+  queueFaviconBadgeUpdate(tab.id, faviconEnabled ? badgeLabel : null);
+}
+
+function queueFaviconBadgeUpdate(tabId, badgeLabel) {
+  const previous = faviconUpdateQueues.get(tabId) ?? Promise.resolve();
+  const next = previous
+    .catch(() => {})
+    .then(() => updateFaviconBadge(tabId, badgeLabel));
+
+  faviconUpdateQueues.set(tabId, next);
+  next.finally(() => {
+    if (faviconUpdateQueues.get(tabId) === next) {
+      faviconUpdateQueues.delete(tabId);
+    }
   });
+}
+
+async function updateFaviconBadge(tabId, badgeLabel) {
+  try {
+    if (badgeLabel === null) {
+      await chrome.scripting.executeScript({
+        target: { tabId },
+        func: () => {
+          globalThis.__showTabNumbersFaviconBadge?.setLabel(null);
+        },
+      });
+      return;
+    }
+
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      files: ["favicon-badge.js"],
+    });
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      func: (label) => {
+        globalThis.__showTabNumbersFaviconBadge?.setLabel(label);
+      },
+      args: [badgeLabel],
+    });
+  } catch {
+    // Ignore restricted, unloaded, or closed tabs.
+  }
+}
+
+function onMessage(message, _sender, sendResponse) {
+  if (message?.type !== "FETCH_FAVICON" || typeof message.url !== "string") {
+    return false;
+  }
+
+  fetchFaviconAsDataUrl(message.url)
+    .then((dataUrl) => sendResponse({ dataUrl }))
+    .catch(() => sendResponse({ dataUrl: null }));
+
+  return true;
+}
+
+async function fetchFaviconAsDataUrl(urlString) {
+  let url;
+  try {
+    url = new URL(urlString);
+  } catch {
+    return null;
+  }
+
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    return null;
+  }
+
+  const cached = faviconCache.get(url.href);
+  if (cached) {
+    faviconCache.delete(url.href);
+    if (Date.now() - cached.timestamp < FAVICON_CACHE_TTL_MS) {
+      faviconCache.set(url.href, cached);
+      return cached.dataUrl;
+    }
+  }
+
+  const response = await fetch(url.href);
+  if (!response.ok) {
+    return null;
+  }
+
+  const rawContentType =
+    response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() ||
+    "";
+  if (
+    rawContentType.startsWith("text/") ||
+    rawContentType === "application/json" ||
+    rawContentType === "application/javascript" ||
+    rawContentType.startsWith("application/xhtml")
+  ) {
+    return null;
+  }
+
+  const contentType =
+    !rawContentType ||
+    rawContentType === "application/octet-stream" ||
+    rawContentType === "binary/octet-stream"
+      ? "image/x-icon"
+      : rawContentType;
+
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes.length === 0 || bytes.length > FAVICON_MAX_BYTES) {
+    return null;
+  }
+
+  const dataUrl = `data:${contentType};base64,${bytesToBase64(bytes)}`;
+
+  faviconCache.delete(url.href);
+  if (faviconCache.size >= FAVICON_CACHE_MAX_SIZE) {
+    const oldestKey = faviconCache.keys().next().value;
+    faviconCache.delete(oldestKey);
+  }
+  faviconCache.set(url.href, { dataUrl, timestamp: Date.now() });
+
+  return dataUrl;
+}
+
+function bytesToBase64(bytes) {
+  const chunkSize = 0x8000;
+  let binary = "";
+
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+
+  return btoa(binary);
 }
 
 function updateOne({ isEnabled, formattedNumber, tabName, patterns }) {
   const cache = document.showTabNumbers ?? {};
+  if (!isEnabled && cache.enabled === false) {
+    return;
+  }
+
   const isCacheAvailable =
     isEnabled === cache.enabled &&
     formattedNumber === cache.formattedNumber &&
@@ -161,7 +344,7 @@ function updateOne({ isEnabled, formattedNumber, tabName, patterns }) {
     patterns.notificationCount,
     patterns.flags,
   );
-  const unnumberedTitle = tabName
+  const unnumberedTitle = (tabName ?? "")
     .replace(numberedPattern, "")
     .replace(notificationCountPattern, "$1 ");
 
@@ -171,7 +354,9 @@ function updateOne({ isEnabled, formattedNumber, tabName, patterns }) {
     cache.enabled ? `${formattedNumber} ${unnumberedTitle}` : unnumberedTitle
   ).trim();
 
-  document.title = cache.numberedTitle;
+  if (isEnabled || cache.numberedTitle !== tabName) {
+    document.title = cache.numberedTitle;
+  }
   document.showTabNumbers = cache;
 }
 

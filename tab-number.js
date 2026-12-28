@@ -9,11 +9,16 @@ const INVALID_HOSTNAMES = new Set([
 ]);
 
 export function isValidUrl(urlString) {
-  if (urlString === "") {
+  if (!urlString) {
     return false;
   }
 
-  const url = new URL(urlString);
+  let url;
+  try {
+    url = new URL(urlString);
+  } catch {
+    return false;
+  }
 
   return (
     VALID_PROTOCOLS.has(url.protocol) && !INVALID_HOSTNAMES.has(url.hostname)
@@ -51,7 +56,10 @@ export function numberTabs(
     }
   }
 
-  return sortedTabs.filter(isVisible).flatMap((tab, position) => {
+  const visibleTabs = sortedTabs.filter(isVisible);
+  const visibleCount = visibleTabs.length;
+
+  return visibleTabs.flatMap((tab, position) => {
     if (!canDisplayNumber(tab)) {
       return [];
     }
@@ -65,8 +73,24 @@ export function numberTabs(
           })
         : formattedAbsoluteNumber(position, { numberFormat });
 
-    return [{ tab, formattedNumber }];
+    const badgeLabel = getBadgeLabel(position, visibleCount);
+
+    return [{ tab, formattedNumber, badgeLabel }];
   });
+}
+
+// Return the Ctrl+1…Ctrl+9 shortcut label for a tab’s 0-based position among visible tabs:
+// "1"–"8" for the first eight tabs, "9" for the last tab when there are at least 9 visible tabs, otherwise null.
+function getBadgeLabel(position, visibleCount) {
+  if (position < 8) {
+    return String(position + 1);
+  }
+
+  if (visibleCount >= 9 && position === visibleCount - 1) {
+    return "9";
+  }
+
+  return null;
 }
 
 // `position` is the 0-based position of the tab among the visible tabs.

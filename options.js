@@ -9,6 +9,8 @@ const storage = {
   set: async (config) => await chrome.storage.sync.set(config),
 };
 
+const DEFAULT_DISPLAY_MODE = "title";
+
 const NUMBER_FORMAT_LABELS = {
   plain: "Plain",
   keycap: "Keycap emojis",
@@ -33,6 +35,11 @@ document.addEventListener("DOMContentLoaded", async () => {
   findRelativeNumberToggler().addEventListener("change", save);
   findRelativeNumberToggler().addEventListener("change", syncUi);
   findRelativeNumberSignToggler().addEventListener("change", save);
+
+  for (const radio of findDisplayModeRadios()) {
+    radio.addEventListener("change", saveDisplayMode);
+    radio.addEventListener("change", syncUi);
+  }
 
   for (const radio of findNumberFormatRadios()) {
     radio.addEventListener("change", saveNumberFormat);
@@ -66,6 +73,13 @@ function appendNumberFormatFields() {
 }
 
 async function restore() {
+  const displayMode = await storage.get("displayMode");
+  const displayModeRadios = findDisplayModeRadios();
+  const displayModeRadio =
+    displayModeRadios.find((radio) => radio.value === displayMode) ??
+    displayModeRadios.find((radio) => radio.value === DEFAULT_DISPLAY_MODE);
+  displayModeRadio.checked = true;
+
   const useRelativeNumber = await storage.get("useRelativeNumber");
   findRelativeNumberToggler().checked = useRelativeNumber ?? false;
 
@@ -92,21 +106,37 @@ async function save(event) {
   }
 }
 
+async function saveDisplayMode(event) {
+  await storage.set({ displayMode: event.target.value });
+}
+
 async function saveNumberFormat(event) {
   await storage.set({ numberFormat: event.target.value });
 }
 
 function syncUi() {
+  const displayMode =
+    findDisplayModeRadios().find((radio) => radio.checked)?.value ??
+    DEFAULT_DISPLAY_MODE;
+  const titleEnabled = displayMode !== "favicon";
+
   const relativeNumberToggler = findRelativeNumberToggler();
   const relativeNumberSignToggler = findRelativeNumberSignToggler();
+  const numberFormatContainer = findNumberFormatFieldsContainer();
 
-  if (relativeNumberToggler.checked) {
-    relativeNumberSignToggler.disabled = false;
-    relativeNumberSignToggler.closest("label").ariaDisabled = false;
-  } else {
-    relativeNumberSignToggler.disabled = true;
-    relativeNumberSignToggler.closest("label").ariaDisabled = true;
-  }
+  relativeNumberToggler.disabled = !titleEnabled;
+  relativeNumberToggler.closest("label").ariaDisabled = !titleEnabled;
+
+  const signEnabled = titleEnabled && relativeNumberToggler.checked;
+  relativeNumberSignToggler.disabled = !signEnabled;
+  relativeNumberSignToggler.closest("label").ariaDisabled = !signEnabled;
+
+  numberFormatContainer.disabled = !titleEnabled;
+  numberFormatContainer.ariaDisabled = !titleEnabled;
+}
+
+function findDisplayModeRadios() {
+  return [...document.querySelectorAll('input[name="display-mode"]')];
 }
 
 function findRelativeNumberToggler() {
