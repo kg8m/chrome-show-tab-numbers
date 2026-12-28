@@ -1,3 +1,4 @@
+import { DEFAULT_FAVICON_STYLE, FAVICON_STYLES } from "./favicon-style.js";
 import {
   DEFAULT_NUMBER_FORMAT,
   NUMBER_FORMATS,
@@ -28,6 +29,7 @@ const NUMBER_FORMAT_EXAMPLE_NUMBERS = [1, 2, null, 9, 10, 11, null];
 
 document.addEventListener("DOMContentLoaded", async () => {
   appendNumberFormatFields();
+  appendFaviconStyleFields();
 
   await restore();
   syncUi();
@@ -43,6 +45,10 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   for (const radio of findNumberFormatRadios()) {
     radio.addEventListener("change", saveNumberFormat);
+  }
+
+  for (const radio of findFaviconStyleRadios()) {
+    radio.addEventListener("change", saveFaviconStyle);
   }
 });
 
@@ -72,6 +78,67 @@ function appendNumberFormatFields() {
   }
 }
 
+function appendFaviconStyleFields() {
+  const container = findFaviconStyleFieldsContainer();
+
+  for (const [key, style] of Object.entries(FAVICON_STYLES)) {
+    const radio = document.createElement("input");
+    radio.type = "radio";
+    radio.name = "favicon-style";
+    radio.value = key;
+
+    const nameElement = document.createElement("span");
+    nameElement.textContent = style.label;
+
+    const preview = createFaviconStylePreview(style);
+
+    const label = document.createElement("label");
+    label.append(radio, nameElement, preview);
+
+    container.append(label);
+  }
+}
+
+function createFaviconStylePreview(style) {
+  const size = 64;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  canvas.style.width = "20px";
+  canvas.style.height = "20px";
+
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    return canvas;
+  }
+
+  // Draw a subtle square placeholder to represent the underlying site icon.
+  ctx.fillStyle = "#cbd5e1";
+  ctx.fillRect(2, 2, size - 4, size - 4);
+
+  const margin = style.radius + Math.ceil(style.borderWidth / 2);
+  const cx = size - margin;
+  const cy = size - margin;
+
+  ctx.beginPath();
+  ctx.arc(cx, cy, style.radius, 0, Math.PI * 2);
+  ctx.fillStyle = style.bgColor;
+  ctx.fill();
+  if (style.borderWidth > 0) {
+    ctx.lineWidth = style.borderWidth;
+    ctx.strokeStyle = style.borderColor;
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = style.textColor;
+  ctx.font = style.font;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("1", cx, cy + 2);
+
+  return canvas;
+}
+
 async function restore() {
   const displayMode = await storage.get("displayMode");
   const displayModeRadios = findDisplayModeRadios();
@@ -92,6 +159,13 @@ async function restore() {
     radios.find((radio) => radio.value === numberFormat) ??
     radios.find((radio) => radio.value === DEFAULT_NUMBER_FORMAT);
   radio.checked = true;
+
+  const faviconStyle = await storage.get("faviconStyle");
+  const styleRadios = findFaviconStyleRadios();
+  const styleRadio =
+    styleRadios.find((radio) => radio.value === faviconStyle) ??
+    styleRadios.find((radio) => radio.value === DEFAULT_FAVICON_STYLE);
+  styleRadio.checked = true;
 }
 
 async function save(event) {
@@ -114,15 +188,21 @@ async function saveNumberFormat(event) {
   await storage.set({ numberFormat: event.target.value });
 }
 
+async function saveFaviconStyle(event) {
+  await storage.set({ faviconStyle: event.target.value });
+}
+
 function syncUi() {
   const displayMode =
     findDisplayModeRadios().find((radio) => radio.checked)?.value ??
     DEFAULT_DISPLAY_MODE;
   const titleEnabled = displayMode !== "favicon";
+  const faviconEnabled = displayMode !== "title";
 
   const relativeNumberToggler = findRelativeNumberToggler();
   const relativeNumberSignToggler = findRelativeNumberSignToggler();
   const numberFormatContainer = findNumberFormatFieldsContainer();
+  const faviconStyleContainer = findFaviconStyleFieldsContainer();
 
   relativeNumberToggler.disabled = !titleEnabled;
   relativeNumberToggler.closest("label").ariaDisabled = !titleEnabled;
@@ -133,10 +213,21 @@ function syncUi() {
 
   numberFormatContainer.disabled = !titleEnabled;
   numberFormatContainer.ariaDisabled = !titleEnabled;
+
+  faviconStyleContainer.disabled = !faviconEnabled;
+  faviconStyleContainer.ariaDisabled = !faviconEnabled;
 }
 
 function findDisplayModeRadios() {
   return [...document.querySelectorAll('input[name="display-mode"]')];
+}
+
+function findFaviconStyleFieldsContainer() {
+  return document.querySelector("#favicon-style-fields");
+}
+
+function findFaviconStyleRadios() {
+  return [...document.querySelectorAll('input[name="favicon-style"]')];
 }
 
 function findRelativeNumberToggler() {

@@ -3,16 +3,19 @@
     return;
   }
 
-  // Configurable badge appearance.
-  const BADGE_BG_COLOR = "#2563eb";
-  const BADGE_BORDER_COLOR = "#0f172a";
-  const BADGE_TEXT_COLOR = "#ffffff";
+  // Default badge appearance (overridden by style config passed to `setLabel`).
   const CANVAS_SIZE = 64;
-  const BADGE_RADIUS = 19;
-  const BADGE_BORDER_WIDTH = 3;
-  const BADGE_FONT = "bold 28px system-ui, -apple-system, sans-serif";
-  const FALLBACK_BADGE_RADIUS = 26;
-  const FALLBACK_BADGE_FONT = "bold 38px system-ui, -apple-system, sans-serif";
+  const DEFAULT_STYLE = {
+    key: "blue-circle",
+    bgColor: "#2563eb",
+    borderColor: "#0f172a",
+    textColor: "#ffffff",
+    radius: 23,
+    borderWidth: 2.5,
+    font: "900 38px system-ui, -apple-system, sans-serif",
+    fallbackRadius: 29,
+    fallbackFont: "900 48px system-ui, -apple-system, sans-serif",
+  };
 
   const OBSERVER_DEBOUNCE_MS = 200;
   const BADGE_LINK_ATTR = "data-tabnum";
@@ -22,6 +25,7 @@
   const ICON_REL_PATTERN = /(?:^|\s)icon(?:\s|$)/i;
 
   let currentLabel = null;
+  let currentStyle = DEFAULT_STYLE;
   let originalHref = null;
   let overrideHref = null;
   let lastBadgeDataUrl = null;
@@ -226,23 +230,25 @@
     }
   }
 
-  function drawBadge(ctx, label, { cx, cy, radius, font }) {
+  function drawBadge(ctx, label, style, { cx, cy, radius, font }) {
     ctx.beginPath();
     ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-    ctx.fillStyle = BADGE_BG_COLOR;
+    ctx.fillStyle = style.bgColor;
     ctx.fill();
-    ctx.lineWidth = BADGE_BORDER_WIDTH;
-    ctx.strokeStyle = BADGE_BORDER_COLOR;
-    ctx.stroke();
+    if (style.borderWidth > 0) {
+      ctx.lineWidth = style.borderWidth;
+      ctx.strokeStyle = style.borderColor;
+      ctx.stroke();
+    }
 
-    ctx.fillStyle = BADGE_TEXT_COLOR;
+    ctx.fillStyle = style.textColor;
     ctx.font = font;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(label, cx, cy + 1);
+    ctx.fillText(label, cx, cy + 2);
   }
 
-  async function renderBadgeDataUrl(href, label) {
+  async function renderBadgeDataUrl(href, label, style) {
     const canvas = document.createElement("canvas");
     canvas.width = CANVAS_SIZE;
     canvas.height = CANVAS_SIZE;
@@ -265,19 +271,19 @@
     }
 
     if (drewIcon) {
-      const margin = BADGE_RADIUS + Math.ceil(BADGE_BORDER_WIDTH / 2);
-      drawBadge(ctx, label, {
+      const margin = style.radius + Math.ceil(style.borderWidth / 2);
+      drawBadge(ctx, label, style, {
         cx: CANVAS_SIZE - margin,
         cy: CANVAS_SIZE - margin,
-        radius: BADGE_RADIUS,
-        font: BADGE_FONT,
+        radius: style.radius,
+        font: style.font,
       });
     } else {
-      drawBadge(ctx, label, {
+      drawBadge(ctx, label, style, {
         cx: CANVAS_SIZE / 2,
         cy: CANVAS_SIZE / 2,
-        radius: FALLBACK_BADGE_RADIUS,
-        font: FALLBACK_BADGE_FONT,
+        radius: style.fallbackRadius,
+        font: style.fallbackFont,
       });
     }
 
@@ -293,17 +299,17 @@
         return null;
       }
 
-      drawBadge(fallbackCtx, label, {
+      drawBadge(fallbackCtx, label, style, {
         cx: CANVAS_SIZE / 2,
         cy: CANVAS_SIZE / 2,
-        radius: FALLBACK_BADGE_RADIUS,
-        font: FALLBACK_BADGE_FONT,
+        radius: style.fallbackRadius,
+        font: style.fallbackFont,
       });
       return fallbackCanvas.toDataURL("image/png");
     }
   }
 
-  async function applyBadge(label) {
+  async function applyBadge(label, style = currentStyle) {
     const head = getHead();
     if (!head) {
       return;
@@ -315,8 +321,13 @@
     const links = findOriginalIconLinks();
     originalHref = resolveIconHref(links);
 
-    const dataUrl = await renderBadgeDataUrl(originalHref, label);
-    if (seq !== renderSeq || currentLabel !== label || !dataUrl) {
+    const dataUrl = await renderBadgeDataUrl(originalHref, label, style);
+    if (
+      seq !== renderSeq ||
+      currentLabel !== label ||
+      currentStyle.key !== style.key ||
+      !dataUrl
+    ) {
       return;
     }
 
@@ -459,7 +470,7 @@
     }
   }
 
-  function setLabel(label) {
+  function setLabel(label, styleConfig) {
     const normalized = label ?? null;
 
     if (normalized === null) {
@@ -467,15 +478,20 @@
       return;
     }
 
-    const isSameLabel = normalized === currentLabel;
+    const nextStyle = styleConfig
+      ? { ...DEFAULT_STYLE, ...styleConfig }
+      : currentStyle;
+    const isSame =
+      normalized === currentLabel && nextStyle.key === currentStyle.key;
     currentLabel = normalized;
+    currentStyle = nextStyle;
     startObserver();
 
-    if (isSameLabel && badgeLink?.parentNode) {
+    if (isSame && badgeLink?.parentNode) {
       return;
     }
 
-    applyBadge(normalized);
+    applyBadge(normalized, nextStyle);
   }
 
   globalThis.__showTabNumbersFaviconBadge = { setLabel };

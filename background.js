@@ -1,3 +1,4 @@
+import { getFaviconStyle } from "./favicon-style.js";
 import {
   NOTIFICATION_COUNT_PATTERN,
   NUMBERED_PATTERN,
@@ -127,6 +128,7 @@ async function updateAll() {
   const useRelativeNumberSign = await storage.get("useRelativeNumberSign");
   const numberFormat = await storage.get("numberFormat");
   const displayMode = (await storage.get("displayMode")) ?? DEFAULT_DISPLAY_MODE;
+  const faviconStyle = getFaviconStyle(await storage.get("faviconStyle"));
 
   // Read the toggle state after all other asynchronous operations so that the update uses the latest state. Otherwise,
   // an update started before a toggle command could overwrite the result of the command.
@@ -145,6 +147,7 @@ async function updateAll() {
       formattedNumber,
       badgeLabel,
       displayMode,
+      faviconStyle,
       toggleState,
     });
   }
@@ -168,6 +171,7 @@ function requestToUpdateOne({
   formattedNumber,
   badgeLabel,
   displayMode,
+  faviconStyle,
   toggleState,
 }) {
   const isTabEnabled =
@@ -194,14 +198,18 @@ function requestToUpdateOne({
     })
     .catch(() => {});
 
-  queueFaviconBadgeUpdate(tab.id, faviconEnabled ? badgeLabel : null);
+  queueFaviconBadgeUpdate(
+    tab.id,
+    faviconEnabled ? badgeLabel : null,
+    faviconStyle,
+  );
 }
 
-function queueFaviconBadgeUpdate(tabId, badgeLabel) {
+function queueFaviconBadgeUpdate(tabId, badgeLabel, faviconStyle) {
   const previous = faviconUpdateQueues.get(tabId) ?? Promise.resolve();
   const next = previous
     .catch(() => {})
-    .then(() => updateFaviconBadge(tabId, badgeLabel));
+    .then(() => updateFaviconBadge(tabId, badgeLabel, faviconStyle));
 
   faviconUpdateQueues.set(tabId, next);
   next.finally(() => {
@@ -211,7 +219,7 @@ function queueFaviconBadgeUpdate(tabId, badgeLabel) {
   });
 }
 
-async function updateFaviconBadge(tabId, badgeLabel) {
+async function updateFaviconBadge(tabId, badgeLabel, faviconStyle) {
   try {
     if (badgeLabel === null) {
       await chrome.scripting.executeScript({
@@ -229,10 +237,10 @@ async function updateFaviconBadge(tabId, badgeLabel) {
     });
     await chrome.scripting.executeScript({
       target: { tabId },
-      func: (label) => {
-        globalThis.__showTabNumbersFaviconBadge?.setLabel(label);
+      func: (label, style) => {
+        globalThis.__showTabNumbersFaviconBadge?.setLabel(label, style);
       },
-      args: [badgeLabel],
+      args: [badgeLabel, faviconStyle],
     });
   } catch {
     // Ignore restricted, unloaded, or closed tabs.
