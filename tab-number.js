@@ -80,7 +80,7 @@ export function numberTabs(
 }
 
 // Return the Ctrl+1…Ctrl+9 shortcut label for a tab’s 0-based position among visible tabs:
-// "1"–"8" for the first eight tabs, "9" for the last tab when there are at least 9 visible tabs, otherwise null.
+// `"1"`–`"8"` for the first eight tabs, `"9"` for the last tab when there are at least 9 visible tabs, otherwise `null`.
 function getBadgeLabel(position, visibleCount) {
   if (position < 8) {
     return String(position + 1);

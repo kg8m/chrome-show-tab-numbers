@@ -272,7 +272,7 @@ describe("numberTabs", () => {
       ]);
     });
 
-    it("does not shift badge labels when unscriptable or unloaded tabs are present", () => {
+    it("doesn’t shift badge labels when unscriptable or unloaded tabs are present", () => {
       const tabs = buildTabs([
         {},
         { url: "chrome://extensions/" },

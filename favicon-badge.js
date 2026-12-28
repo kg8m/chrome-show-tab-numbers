@@ -94,7 +94,11 @@
         continue;
       }
 
-      if (!link.media || !window.matchMedia || window.matchMedia(link.media).matches) {
+      if (
+        !link.media ||
+        !window.matchMedia ||
+        window.matchMedia(link.media).matches
+      ) {
         return href;
       }
 

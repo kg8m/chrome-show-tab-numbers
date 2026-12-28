@@ -127,7 +127,8 @@ async function updateAll() {
   const useRelativeNumber = await storage.get("useRelativeNumber");
   const useRelativeNumberSign = await storage.get("useRelativeNumberSign");
   const numberFormat = await storage.get("numberFormat");
-  const displayMode = (await storage.get("displayMode")) ?? DEFAULT_DISPLAY_MODE;
+  const displayMode =
+    (await storage.get("displayMode")) ?? DEFAULT_DISPLAY_MODE;
   const faviconStyle = getFaviconStyle(await storage.get("faviconStyle"));
 
   // Read the toggle state after all other asynchronous operations so that the update uses the latest state. Otherwise,

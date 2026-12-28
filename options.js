@@ -222,14 +222,6 @@ function findDisplayModeRadios() {
   return [...document.querySelectorAll('input[name="display-mode"]')];
 }
 
-function findFaviconStyleFieldsContainer() {
-  return document.querySelector("#favicon-style-fields");
-}
-
-function findFaviconStyleRadios() {
-  return [...document.querySelectorAll('input[name="favicon-style"]')];
-}
-
 function findRelativeNumberToggler() {
   return document.querySelector("#relative-number-toggler");
 }
@@ -244,4 +236,12 @@ function findNumberFormatFieldsContainer() {
 
 function findNumberFormatRadios() {
   return [...document.querySelectorAll('input[name="number-format"]')];
+}
+
+function findFaviconStyleFieldsContainer() {
+  return document.querySelector("#favicon-style-fields");
+}
+
+function findFaviconStyleRadios() {
+  return [...document.querySelectorAll('input[name="favicon-style"]')];
 }
