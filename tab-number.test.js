@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { isValidUrl, numberTabs } from "./tab-number.js";
+import { canDisplayNumber, isValidUrl, numberTabs } from "./tab-number.js";
 
 describe("isValidUrl", () => {
   it("accepts HTTP and HTTPS URLs", () => {
@@ -29,6 +29,23 @@ describe("isValidUrl", () => {
     );
     assert.equal(
       isValidUrl("https://chrome.google.com/webstore/devconsole"),
+      false,
+    );
+  });
+});
+
+describe("canDisplayNumber", () => {
+  it("accepts loaded tabs with valid URLs and rejects unloaded or restricted tabs", () => {
+    assert.equal(
+      canDisplayNumber({ url: "https://example.com/", status: "complete" }),
+      true,
+    );
+    assert.equal(
+      canDisplayNumber({ url: "https://example.com/", status: "unloaded" }),
+      false,
+    );
+    assert.equal(
+      canDisplayNumber({ url: "chrome://extensions/", status: "complete" }),
       false,
     );
   });

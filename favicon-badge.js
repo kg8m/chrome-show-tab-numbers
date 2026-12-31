@@ -3,10 +3,8 @@
     return;
   }
 
-  // Default badge appearance (overridden by style config passed to `setLabel`).
   const CANVAS_SIZE = 64;
-  const DEFAULT_STYLE = {
-    key: "blue-circle",
+  const BADGE_STYLE = {
     bgColor: "#2563eb",
     borderColor: "#0f172a",
     textColor: "#ffffff",
@@ -26,7 +24,6 @@
   const ICON_REL_PATTERN = /(?:^|\s)icon(?:\s|$)/i;
 
   let currentLabel = null;
-  let currentStyle = DEFAULT_STYLE;
   let originalHref = null;
   let overrideHref = null;
   let lastBadgeDataUrl = null;
@@ -76,22 +73,13 @@
     });
   }
 
-  function resolveIconHref(links) {
-    if (overrideHref) {
-      return overrideHref;
-    }
-
+  function findPreferredIconLink(links) {
     // Prefer the last matching icon link with a non-empty href, matching browser selection order.
     // Prefer links whose media query matches (e.g., prefers-color-scheme), falling back to any link.
-    let fallbackHref = null;
+    let fallbackLink = null;
     for (let i = links.length - 1; i >= 0; i--) {
       const link = links[i];
-      if (!link.getAttribute("href")?.trim()) {
-        continue;
-      }
-
-      const href = link.href;
-      if (!href) {
+      if (!link.getAttribute("href")?.trim() || !link.href) {
         continue;
       }
 
@@ -100,15 +88,23 @@
         !window.matchMedia ||
         window.matchMedia(link.media).matches
       ) {
-        return href;
+        return link;
       }
 
-      if (!fallbackHref) {
-        fallbackHref = href;
+      if (!fallbackLink) {
+        fallbackLink = link;
       }
     }
 
-    return fallbackHref ?? getDefaultFaviconUrl();
+    return fallbackLink;
+  }
+
+  function resolveIconHref(links) {
+    if (overrideHref) {
+      return overrideHref;
+    }
+
+    return findPreferredIconLink(links)?.href ?? getDefaultFaviconUrl();
   }
 
   function disableOriginalLinks(links) {
@@ -123,20 +119,20 @@
   function restoreOriginalLinks() {
     const head = getHead();
     if (!head) {
-      return 0;
+      return [];
     }
 
-    let restoredCount = 0;
+    const restoredLinks = [];
     for (const link of head.querySelectorAll(`link[${ORIG_REL_ATTR}]`)) {
       const origRel = link.getAttribute(ORIG_REL_ATTR);
       if (origRel !== null) {
         link.rel = origRel;
       }
       link.removeAttribute(ORIG_REL_ATTR);
-      restoredCount++;
+      restoredLinks.push(link);
     }
 
-    return restoredCount;
+    return restoredLinks;
   }
 
   function removeRestoreLinks() {
@@ -150,16 +146,15 @@
     }
   }
 
-  function insertRestoreLink() {
+  function insertRestoreLink(href = getDefaultFaviconUrl()) {
     const head = getHead();
-    const defaultHref = getDefaultFaviconUrl();
-    if (!head || !defaultHref) {
+    if (!head || !href) {
       return;
     }
 
     const link = document.createElement("link");
     link.rel = "icon";
-    link.href = defaultHref;
+    link.href = href;
     link.setAttribute(RESTORE_LINK_ATTR, "1");
     head.append(link);
   }
@@ -274,25 +269,25 @@
     }
   }
 
-  function drawBadge(ctx, label, style, { cx, cy, radius, font }) {
+  function drawBadge(ctx, label, { cx, cy, radius, font }) {
     ctx.beginPath();
     ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-    ctx.fillStyle = style.bgColor;
+    ctx.fillStyle = BADGE_STYLE.bgColor;
     ctx.fill();
-    if (style.borderWidth > 0) {
-      ctx.lineWidth = style.borderWidth;
-      ctx.strokeStyle = style.borderColor;
+    if (BADGE_STYLE.borderWidth > 0) {
+      ctx.lineWidth = BADGE_STYLE.borderWidth;
+      ctx.strokeStyle = BADGE_STYLE.borderColor;
       ctx.stroke();
     }
 
-    ctx.fillStyle = style.textColor;
+    ctx.fillStyle = BADGE_STYLE.textColor;
     ctx.font = font;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(label, cx, cy + 2);
   }
 
-  async function renderBadgeDataUrl(href, label, style) {
+  async function renderBadgeDataUrl(href, label) {
     const canvas = document.createElement("canvas");
     canvas.width = CANVAS_SIZE;
     canvas.height = CANVAS_SIZE;
@@ -314,19 +309,20 @@
     }
 
     if (drewIcon) {
-      const margin = style.radius + Math.ceil(style.borderWidth / 2);
-      drawBadge(ctx, label, style, {
+      const margin =
+        BADGE_STYLE.radius + Math.ceil(BADGE_STYLE.borderWidth / 2);
+      drawBadge(ctx, label, {
         cx: CANVAS_SIZE - margin,
         cy: CANVAS_SIZE - margin,
-        radius: style.radius,
-        font: style.font,
+        radius: BADGE_STYLE.radius,
+        font: BADGE_STYLE.font,
       });
     } else {
-      drawBadge(ctx, label, style, {
+      drawBadge(ctx, label, {
         cx: CANVAS_SIZE / 2,
         cy: CANVAS_SIZE / 2,
-        radius: style.fallbackRadius,
-        font: style.fallbackFont,
+        radius: BADGE_STYLE.fallbackRadius,
+        font: BADGE_STYLE.fallbackFont,
       });
     }
 
@@ -342,17 +338,17 @@
         return null;
       }
 
-      drawBadge(fallbackCtx, label, style, {
+      drawBadge(fallbackCtx, label, {
         cx: CANVAS_SIZE / 2,
         cy: CANVAS_SIZE / 2,
-        radius: style.fallbackRadius,
-        font: style.fallbackFont,
+        radius: BADGE_STYLE.fallbackRadius,
+        font: BADGE_STYLE.fallbackFont,
       });
       return fallbackCanvas.toDataURL("image/png");
     }
   }
 
-  async function applyBadge(label, style = currentStyle) {
+  async function applyBadge(label) {
     const head = getHead();
     if (!head) {
       return;
@@ -364,13 +360,8 @@
     const links = findOriginalIconLinks();
     originalHref = resolveIconHref(links);
 
-    const dataUrl = await renderBadgeDataUrl(originalHref, label, style);
-    if (
-      seq !== renderSeq ||
-      currentLabel !== label ||
-      currentStyle.key !== style.key ||
-      !dataUrl
-    ) {
+    const dataUrl = await renderBadgeDataUrl(originalHref, label);
+    if (seq !== renderSeq || currentLabel !== label || !dataUrl) {
       return;
     }
 
@@ -502,20 +493,34 @@
 
   function restore() {
     renderSeq++;
+    const preservedHref = overrideHref;
     currentLabel = null;
     originalHref = null;
     overrideHref = null;
     stopObserver();
+
     const hadBadge = removeBadgeLink() || hadInheritedBadge;
     hadInheritedBadge = false;
-    removeRestoreLinks();
-    const restoredCount = restoreOriginalLinks();
-    if (hadBadge && restoredCount === 0) {
+    const restoredLinks = restoreOriginalLinks();
+
+    if (preservedHref) {
+      removeRestoreLinks();
+      const targetLink =
+        restoredLinks.length > 0 ? findPreferredIconLink(restoredLinks) : null;
+      if (targetLink) {
+        targetLink.href = preservedHref;
+      } else {
+        insertRestoreLink(preservedHref);
+      }
+    } else if (restoredLinks.length > 0) {
+      removeRestoreLinks();
+    } else if (hadBadge) {
+      removeRestoreLinks();
       insertRestoreLink();
     }
   }
 
-  function setLabel(label, styleConfig) {
+  function setLabel(label) {
     const normalized = label ?? null;
 
     if (normalized === null) {
@@ -523,20 +528,15 @@
       return;
     }
 
-    const nextStyle = styleConfig
-      ? { ...DEFAULT_STYLE, ...styleConfig }
-      : currentStyle;
-    const isSame =
-      normalized === currentLabel && nextStyle.key === currentStyle.key;
+    const isSame = normalized === currentLabel;
     currentLabel = normalized;
-    currentStyle = nextStyle;
     startObserver();
 
     if (isSame && badgeLink?.parentNode) {
       return;
     }
 
-    applyBadge(normalized, nextStyle);
+    applyBadge(normalized);
   }
 
   function teardown() {

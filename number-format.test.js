@@ -8,7 +8,7 @@ import {
   formatNumber,
 } from "./number-format.js";
 
-// The same way as `updateOne()` in `background.js` removes a number from a title.
+// The same way as `updateOne()` in `tab-title.js` removes a number from a title.
 function removeNumber(title) {
   return title
     .replace(NUMBERED_PATTERN, "")

@@ -20,34 +20,26 @@
       }
 
       #fields > label[aria-disabled="true"],
-      #number-format-fields[aria-disabled="true"],
-      #favicon-style-fields[aria-disabled="true"] {
+      #number-format-fields[aria-disabled="true"] {
         color: #999999;
       }
 
-      #favicon-style-fields[aria-disabled="true"] canvas {
-        opacity: 0.4;
-      }
-
       /* Align the radio buttons, the names, and the examples in columns. */
-      #number-format-fields,
-      #favicon-style-fields {
+      #number-format-fields {
         display: grid;
         grid-template-columns: auto auto 1fr;
         column-gap: 0.25em;
         margin-top: 1em;
       }
 
-      #number-format-fields > label,
-      #favicon-style-fields > label {
+      #number-format-fields > label {
         display: grid;
         grid-column: 1 / -1;
         grid-template-columns: subgrid;
         align-items: center;
       }
 
-      #number-format-fields > label > span:last-child,
-      #favicon-style-fields > label > canvas:last-child {
+      #number-format-fields > label > span:last-child {
         margin-left: 1em;
       }
     </style>
@@ -84,11 +76,6 @@
 
     <fieldset id="number-format-fields">
       <legend>Number format</legend>
-      <!-- Radio buttons are appended by options.js. -->
-    </fieldset>
-
-    <fieldset id="favicon-style-fields">
-      <legend>Favicon badge style</legend>
       <!-- Radio buttons are appended by options.js. -->
     </fieldset>
 

@@ -118,7 +118,7 @@ function formattedRelativeNumber(
   });
 }
 
-function canDisplayNumber(tab) {
+export function canDisplayNumber(tab) {
   // Injecting into a tab which has never been loaded, e.g., a tab restored at startup, fails. The tab will be updated
   // when it is loaded because `chrome.tabs.onUpdated` fires then.
   return isValidUrl(tab.url) && tab.status !== "unloaded";
