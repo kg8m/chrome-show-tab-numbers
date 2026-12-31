@@ -22,6 +22,7 @@
   const RESTORE_LINK_ATTR = "data-tabnum-restore";
   const ORIG_REL_ATTR = "data-tabnum-orig-rel";
   const DISABLED_REL = "tabnum-disabled-icon";
+  const TEARDOWN_EVENT = "chrome-show-tab-numbers-favicon-badge-teardown";
   const ICON_REL_PATTERN = /(?:^|\s)icon(?:\s|$)/i;
 
   let currentLabel = null;
@@ -177,7 +178,7 @@
       return removed;
     }
 
-    for (const link of head.querySelectorAll(`link[${BADGE_LINK_ATTR}="1"]`)) {
+    for (const link of head.querySelectorAll(`link[${BADGE_LINK_ATTR}]`)) {
       link.remove();
       removed = true;
     }
@@ -205,9 +206,12 @@
     }
   }
 
-  function loadImage(src) {
+  function loadImage(src, { crossOrigin } = {}) {
     return new Promise((resolve, reject) => {
       const img = new Image();
+      if (crossOrigin) {
+        img.crossOrigin = crossOrigin;
+      }
       img.onload = () => resolve(img);
       img.onerror = () => reject(new Error("Failed to load favicon image"));
       img.src = src;
@@ -215,20 +219,56 @@
   }
 
   async function fetchFaviconDataUrl(url) {
-    if (!url) {
-      return null;
-    }
-
-    if (url.startsWith("data:") || url.startsWith("blob:")) {
-      return url;
-    }
-
     try {
       const response = await chrome.runtime.sendMessage({
         type: "FETCH_FAVICON",
         url,
       });
       return response?.dataUrl ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function loadFaviconImage(href) {
+    if (!href) {
+      return null;
+    }
+
+    if (href.startsWith("data:") || href.startsWith("blob:")) {
+      try {
+        return await loadImage(href);
+      } catch {
+        return null;
+      }
+    }
+
+    let iconUrl;
+    try {
+      iconUrl = new URL(href, location.href);
+    } catch {
+      return null;
+    }
+
+    if (iconUrl.protocol !== "http:" && iconUrl.protocol !== "https:") {
+      return null;
+    }
+
+    if (iconUrl.origin === location.origin) {
+      const dataUrl = await fetchFaviconDataUrl(iconUrl.href);
+      if (dataUrl) {
+        try {
+          return await loadImage(dataUrl);
+        } catch {
+          // Fall through to in-page CORS image load.
+        }
+      }
+    }
+
+    // Load cross-origin icons (and same-origin icons that redirected or failed background fetch)
+    // in-page with CORS so the browser enforces SOP/CORS without exposing cross-origin pixels.
+    try {
+      return await loadImage(iconUrl.href, { crossOrigin: "anonymous" });
     } catch {
       return null;
     }
@@ -262,11 +302,10 @@
     }
 
     let drewIcon = false;
-    const dataUrl = await fetchFaviconDataUrl(href);
+    const img = await loadFaviconImage(href);
 
-    if (dataUrl) {
+    if (img) {
       try {
-        const img = await loadImage(dataUrl);
         ctx.drawImage(img, 0, 0, CANVAS_SIZE, CANVAS_SIZE);
         drewIcon = true;
       } catch {
@@ -339,6 +378,7 @@
     const latestLinks = findOriginalIconLinks();
     disableOriginalLinks(latestLinks);
     upsertBadgeLink(dataUrl);
+    hadInheritedBadge = false;
   }
 
   function scheduleRefresh() {
@@ -466,7 +506,8 @@
     originalHref = null;
     overrideHref = null;
     stopObserver();
-    const hadBadge = removeBadgeLink();
+    const hadBadge = removeBadgeLink() || hadInheritedBadge;
+    hadInheritedBadge = false;
     removeRestoreLinks();
     const restoredCount = restoreOriginalLinks();
     if (hadBadge && restoredCount === 0) {
@@ -497,6 +538,24 @@
 
     applyBadge(normalized, nextStyle);
   }
+
+  function teardown() {
+    renderSeq++;
+    currentLabel = null;
+    originalHref = null;
+    overrideHref = null;
+    lastBadgeDataUrl = null;
+    badgeLink = null;
+    hadInheritedBadge = false;
+    stopObserver();
+    document.removeEventListener(TEARDOWN_EVENT, teardown);
+    delete globalThis.__showTabNumbersFaviconBadge;
+  }
+
+  // Stop any older instance left running in a previous isolated world after an extension update.
+  document.dispatchEvent(new Event(TEARDOWN_EVENT));
+  let hadInheritedBadge = removeBadgeLink();
+  document.addEventListener(TEARDOWN_EVENT, teardown);
 
   globalThis.__showTabNumbersFaviconBadge = { setLabel };
 })();

@@ -223,12 +223,37 @@ function queueFaviconBadgeUpdate(tabId, badgeLabel, faviconStyle) {
 async function updateFaviconBadge(tabId, badgeLabel, faviconStyle) {
   try {
     if (badgeLabel === null) {
-      await chrome.scripting.executeScript({
-        target: { tabId },
-        func: () => {
-          globalThis.__showTabNumbersFaviconBadge?.setLabel(null);
-        },
-      });
+      const [{ result: needsCleanup } = {}] =
+        await chrome.scripting.executeScript({
+          target: { tabId },
+          func: () => {
+            if (globalThis.__showTabNumbersFaviconBadge) {
+              globalThis.__showTabNumbersFaviconBadge.setLabel(null);
+              return false;
+            }
+            document.dispatchEvent(
+              new Event("chrome-show-tab-numbers-favicon-badge-teardown"),
+            );
+            return Boolean(
+              document.head?.querySelector(
+                "link[data-tabnum], link[data-tabnum-orig-rel], link[data-tabnum-restore]",
+              ),
+            );
+          },
+        });
+
+      if (needsCleanup) {
+        await chrome.scripting.executeScript({
+          target: { tabId },
+          files: ["favicon-badge.js"],
+        });
+        await chrome.scripting.executeScript({
+          target: { tabId },
+          func: () => {
+            globalThis.__showTabNumbersFaviconBadge?.setLabel(null);
+          },
+        });
+      }
       return;
     }
 
@@ -248,19 +273,53 @@ async function updateFaviconBadge(tabId, badgeLabel, faviconStyle) {
   }
 }
 
-function onMessage(message, _sender, sendResponse) {
+function getSenderOrigin(sender) {
+  if (sender?.frameId !== 0 || sender?.tab?.incognito) {
+    return null;
+  }
+
+  if (
+    typeof sender?.origin !== "string" ||
+    sender.origin === "null" ||
+    typeof sender?.url !== "string"
+  ) {
+    return null;
+  }
+
+  try {
+    const originUrl = new URL(sender.origin);
+    const frameUrl = new URL(sender.url);
+    if (
+      (originUrl.protocol !== "http:" && originUrl.protocol !== "https:") ||
+      originUrl.origin !== frameUrl.origin
+    ) {
+      return null;
+    }
+    return originUrl.origin;
+  } catch {
+    return null;
+  }
+}
+
+function onMessage(message, sender, sendResponse) {
   if (message?.type !== "FETCH_FAVICON" || typeof message.url !== "string") {
     return false;
   }
 
-  fetchFaviconAsDataUrl(message.url)
+  const senderOrigin = getSenderOrigin(sender);
+  if (!senderOrigin) {
+    sendResponse({ dataUrl: null });
+    return false;
+  }
+
+  fetchFaviconAsDataUrl(message.url, senderOrigin)
     .then((dataUrl) => sendResponse({ dataUrl }))
     .catch(() => sendResponse({ dataUrl: null }));
 
   return true;
 }
 
-async function fetchFaviconAsDataUrl(urlString) {
+async function fetchFaviconAsDataUrl(urlString, senderOrigin) {
   let url;
   try {
     url = new URL(urlString);
@@ -269,6 +328,10 @@ async function fetchFaviconAsDataUrl(urlString) {
   }
 
   if (url.protocol !== "http:" && url.protocol !== "https:") {
+    return null;
+  }
+
+  if (!senderOrigin || url.origin !== senderOrigin) {
     return null;
   }
 
@@ -281,9 +344,26 @@ async function fetchFaviconAsDataUrl(urlString) {
     }
   }
 
-  const response = await fetch(url.href);
-  if (!response.ok) {
+  const response = await fetch(url.href, {
+    redirect: "manual",
+    credentials: "omit",
+  });
+  if (
+    !response.ok ||
+    response.type === "opaqueredirect" ||
+    response.redirected
+  ) {
     return null;
+  }
+
+  if (response.url) {
+    try {
+      if (new URL(response.url).origin !== senderOrigin) {
+        return null;
+      }
+    } catch {
+      return null;
+    }
   }
 
   const rawContentType =
@@ -334,8 +414,42 @@ function bytesToBase64(bytes) {
 }
 
 function updateOne({ isEnabled, formattedNumber, tabName, patterns }) {
+  const TITLE_STORAGE_KEY = "chromeShowTabNumbers.numberedTitle";
+  const readSavedTitle = () => {
+    try {
+      return sessionStorage.getItem(TITLE_STORAGE_KEY);
+    } catch {
+      return null;
+    }
+  };
+  const writeSavedTitle = (value) => {
+    try {
+      if (value === null) {
+        sessionStorage.removeItem(TITLE_STORAGE_KEY);
+      } else {
+        sessionStorage.setItem(TITLE_STORAGE_KEY, value);
+      }
+    } catch {
+      // Ignore restricted storage (e.g., sandboxed documents).
+    }
+  };
+
   const cache = document.showTabNumbers ?? {};
   if (!isEnabled && cache.enabled === false) {
+    return;
+  }
+
+  const lastNumberedTitle =
+    cache.enabled === true ? cache.numberedTitle : readSavedTitle();
+  const hasAddedTitle =
+    lastNumberedTitle !== null && lastNumberedTitle === tabName;
+
+  if (!isEnabled && !hasAddedTitle) {
+    cache.enabled = false;
+    document.showTabNumbers = cache;
+    if (lastNumberedTitle !== null) {
+      writeSavedTitle(null);
+    }
     return;
   }
 
@@ -362,6 +476,8 @@ function updateOne({ isEnabled, formattedNumber, tabName, patterns }) {
   cache.numberedTitle = (
     cache.enabled ? `${formattedNumber} ${unnumberedTitle}` : unnumberedTitle
   ).trim();
+
+  writeSavedTitle(isEnabled ? cache.numberedTitle : null);
 
   if (isEnabled || cache.numberedTitle !== tabName) {
     document.title = cache.numberedTitle;
