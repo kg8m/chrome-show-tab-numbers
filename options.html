@@ -5,13 +5,22 @@
     <title>Options</title>
 
     <style>
+      #display-mode-fields {
+        display: flex;
+        flex-direction: column;
+        gap: 0.25em;
+        margin-bottom: 1em;
+      }
+
+      #display-mode-fields > label,
       #fields > label {
         display: flex;
         align-items: center;
         gap: 0.25em;
       }
 
-      #fields > label[aria-disabled="true"] {
+      #fields > label[aria-disabled="true"],
+      #number-format-fields[aria-disabled="true"] {
         color: #999999;
       }
 
@@ -37,6 +46,22 @@
   </head>
 
   <body>
+    <fieldset id="display-mode-fields">
+      <legend>Display mode</legend>
+      <label>
+        <input type="radio" name="display-mode" value="title" />
+        Tab title only
+      </label>
+      <label>
+        <input type="radio" name="display-mode" value="favicon" />
+        Favicon badge only
+      </label>
+      <label>
+        <input type="radio" name="display-mode" value="both" />
+        Tab title and favicon badge
+      </label>
+    </fieldset>
+
     <div id="fields">
       <label>
         <input type="checkbox" id="relative-number-toggler" />

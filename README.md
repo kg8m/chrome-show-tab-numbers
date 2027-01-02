@@ -13,6 +13,17 @@ Notable features:
 - You can toggle tab numbering for all tabs or just the current one via keyboard shortcuts or the extension’s context menu.
 - Tab numbers can be relative, displaying the current tab’s absolute number and indicating the position of other tabs relative to it ― how many tabs they are ahead or behind the current one.
 - You can choose the number format, e.g., `1.`, `1️⃣`, or `①`, in the options page. Symbols are used for 1 to 9 so that tab numbers are distinguishable from notification counts on some sites.
+- You can choose how tab numbers are displayed in the options page:
+  - **Tab title only** (default): prepends the tab number to each tab’s title.
+  - **Favicon badge only**: overlays a badge on each tab’s favicon without changing tab titles.
+  - **Tab title and favicon badge**: shows both the tab title prefix and the favicon badge.
+  - Favicon badges match the `Ctrl+1`–`Ctrl+9` (`⌘+1`–`⌘+9` on macOS) tab-switching shortcuts: `1`–`8` for the first eight visible tabs and `9` for the last visible tab when there are at least nine visible tabs.
+
+Favicon badge limitations:
+
+- Pages with a strict Content Security Policy (CSP) that disallows `data:` images in `img-src` cannot display favicon badges.
+- Cross-origin favicons without CORS headers fall back to a number-only badge instead of overlaying the site’s icon.
+- Unloaded or sleeping tabs cannot be updated until they are loaded.
 
 ## How to Install
 
